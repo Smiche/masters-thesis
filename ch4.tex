@@ -27,8 +27,91 @@ The transport layer is  utilizing two interchangeable protocols: TCP and QUIC. T
 The application layer uses a raw ASCII-based data protocol designed specifically for this project. The protocol structure is loosely based on the internal communication protocols used by CBRN device manufacturers. This design choice ensures that the simulated payloads are representative of real CBRN system traffic without requiring access to proprietary hardware or vendor-specific interface documentation.
 
 \subsubsection{Programming Language and Toolchain}
-The artifact is implemented in Go (Golang). Go was selected because it offers native or well-supported libraries for the key technical requirements of the project: mutual TLS (mTLS) authentication for secure peer-to-peer communication, QUIC transport with the ability to customize congestion control algorithms, and integration with numerical and machine learning libraries. Furthermore, Go is a production-grade language commonly used at Observis Oy, which simplifies the future maintenance and encorporation of the artifact within Observis Oy's software platform. Additionally, Go features cross-compilation, allowing developers to compile self-contained portable binaries for multiple platforms from a single development environment. 
+The artifact is implemented in Go (Golang). Go was selected because it offers native or well-supported libraries for the key technical requirements of the project: mutual TLS (mTLS) authentication for secure peer-to-peer communication, QUIC transport with the ability to customize congestion control algorithms, and integration with numerical and machine learning libraries. Furthermore, Go is a production-grade language commonly used at Observis Oy, which simplifies the future maintenance and encorporation of the artifact within Observis Oy's software platform. Additionally, Go features cross-compilation, allowing developers to compile self-contained portable binaries for multiple platforms from a single development environment~\citep{GoCmdEnv}.
 \subsection{Protocol Design}
+The protocol design specifies the types and formats of messages recognized by the system. As discussed in previous chapters, the protocol is designed with similarities to protocols designed by CBRN device manufacturers. American Standard Code for Information Interchange (ASCII) encoding is selected  due to its prevelance in embedded systems and older hardware and the small footprint of 8 bytes per character. Additionally, UTF-8 can also be used as it is backwards compatible with 7-bit ASCII~\citep{RFC3629}.
+
+In a typical installation, multiple measurement devices are attached to each Mobile unit. The Mobile unit communicates to its attached measurement devices via local channels such as Serial communication (e.g. RS-232, RS-485, TTL), CANbus, LAN, Bluetooth, IR or Wi-Fi. The Application layer protocols for communication over these channels are typically ASCII based, Modbus, HTTP or binary. Common patterns throughout the Application layer protocols implemented by various CBRNe measurement devices are the support for multi-sensor measurement output, error detection and correction algorithms, multiple operational modes and states, keepalive algorithms and multi-unit support. These commonly seen protocol features influence the design of the Application layer protocol for communication between the Mobile unit and Command center.
+
+Messages in the protocol are delimited by reserved start of message \enquote{>} and end of message symbols \enquote{<}. Fields within a message are divied by a vertical bar \enquote{|} character. The supported fields types are String, Numeric (Integer or Float), Enum and Array. Arrays contain Items delimeted by \enquote{;} with properties separated by \enquote{,}. Additionally, a backslash character \enquote{\textbackslash} can be used to escape reserved symbols within fields. Table~\ref{tab:delimiters} lists the reserved symbols used in the protocol, Table~\ref{tab:field-types} summarizes the supported field types and their format and Table ~\ref{tab:msg-structure} describes the message structure for each type. Using readable characters in stead of special Start of Text (\texttt{STX}) and End of Text (\texttt{ETX}) characters ensures traffic can be debugged easily without any special tools.
+
+\begin{table}[!h]
+    \centering
+    \caption{Reserved symbols used as delimiters in the application layer protocol.}
+    \pdftooltip{\begin{tabular}{ |p{1.5cm}|p{3.5cm}|p{8.5cm}| }
+        \hline
+        \multicolumn{3}{|c|}{Delimiters} \\
+        \hline
+        Symbol & Name & Purpose \\
+        \hline
+        \texttt{>} & Start indicator & Marks the beginning of a message \\
+        \hline
+        \texttt{<} & End indicator & Marks the end of a message \\
+        \hline
+        \texttt{|} & Field separator & Separates fields within a message \\
+        \hline
+        \texttt{;} & Item separator & Separates items within an Array field \\
+        \hline
+        \texttt{,} & Property separator & Separates properties within an Array item \\
+        \hline
+        \texttt{\textbackslash} & Escape character & Escapes reserved symbols within field values \\
+        \hline
+    \end{tabular}}{Table of the reserved delimiter symbols in the application layer protocol. Each row lists the symbol, its name, and its purpose.}
+    \label{tab:delimiters}
+\end{table}
+
+\begin{table}[!h]
+    \centering
+    \caption{Supported field types and their format in the application layer protocol.}
+    \pdftooltip{\begin{tabular}{ |p{3.0cm}|p{11.5cm}| }
+        \hline
+        \multicolumn{2}{|c|}{Field Types} \\
+        \hline
+        Field Type & Format \\
+        \hline
+        String & \textit{characters} \\
+        \hline
+        Numeric & \textit{integer} or \textit{float} \\
+        \hline
+        Enum & \textit{value} \\
+        \hline
+        Array & \textit{item}\texttt{;}\textit{item}\texttt{;...} where each \textit{item} = \textit{property}\texttt{,}\textit{property}\texttt{,...} \\
+        \hline
+    \end{tabular}}{Table of the supported field types in the application layer protocol. Each row lists the field type and its format, with italic placeholders and monospaced structural characters.}
+    \label{tab:field-types}
+\end{table}
+
+Four types of messages are necessary to convey the available information from sensors and to reduce duplication. The four types of messages and their purpose is as follows:
+\begin{itemize}
+  \item \textit{NodeInfo}: Name and description of the node, names and descriptions of attached sensors.
+  \item \textit{SensorState}: Value of the current sensor state. 
+  \item \textit{Measurement}: Name of the measurement, value, unit, source sensor.
+  \item \textit{Alarm}: Name of the measurement, value, unit, source sensor.
+\end{itemize}
+
+At the start of communication NodeInfo is the first message to be sent, followed by SensorState for each attached sensor. After which, consecutive SensorState messages could be sent every time the state of an attached Sensor changes. Measurement messages are sent at the same cadence as they're obtained from Sensors. Alarm messages are sent when a Sensor measurement trigggers an alarm, or if there is an on-going alarm, whenever the condition for alarms are no longer met an Alarm stopped message is transmitted.
+
+\begin{table}[!h]
+    \centering
+    \caption{Structure of the four message types in the application layer protocol.}
+    \pdftooltip{\begin{tabular}{ |p{3.0cm}|p{11.5cm}| }
+        \hline
+        \multicolumn{2}{|c|}{Message Types} \\
+        \hline
+        Type & Structure \\
+        \hline
+        NodeInfo & \texttt{>NI|}\textit{nodeName}\texttt{|}\textit{nodeDescription}\texttt{|}\textit{sensorId}\texttt{,}\textit{sensorName}\texttt{;...<} \\
+        \hline
+        SensorState & \texttt{>SNS|}\textit{sensorId}\texttt{|}\textit{state}\texttt{<} \\
+        \hline
+        Measurement & \texttt{>M|}\textit{sensorId}\texttt{|}\textit{measurementName}\texttt{|}\textit{value}\texttt{|}\textit{unit}\texttt{<} \\
+        \hline
+        Alarm & \texttt{>A|}\textit{sensorId}\texttt{|}\textit{measurementName}\texttt{|}\textit{value}\texttt{|}\textit{unit}\texttt{<} \\
+        \hline
+    \end{tabular}}{Table of the four message types in the application layer protocol. Each row lists the full message type name and the structure of the message, with italic field placeholders and monospaced structural characters.}
+    \label{tab:msg-structure}
+\end{table}
+
 \subsection{Design Limitations and Simplifications}
 % some things need to be simplified, but it still makes tests realistic
 \clearpage
