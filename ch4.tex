@@ -86,7 +86,7 @@ Four types of messages are necessary to convey the available information from se
   \item \textit{NodeInfo}: Name and description of the node, names and descriptions of attached sensors.
   \item \textit{SensorState}: Value of the current sensor state. 
   \item \textit{Measurement}: Name of the measurement, value, unit, source sensor.
-  \item \textit{Alarm}: Name of the measurement, value, unit, source sensor.
+  \item \textit{Alarm}: State of the alarm, name of the measurement, value, unit, source sensor.
 \end{itemize}
 
 At the start of communication NodeInfo is the first message to be sent, followed by SensorState for each attached sensor. After which, consecutive SensorState messages could be sent every time the state of an attached Sensor changes. Measurement messages are sent at the same cadence as they're obtained from Sensors. Alarm messages are sent when a Sensor measurement trigggers an alarm, or if there is an on-going alarm, whenever the condition for alarms are no longer met an Alarm stopped message is transmitted.
@@ -106,11 +106,67 @@ At the start of communication NodeInfo is the first message to be sent, followed
         \hline
         Measurement & \texttt{>M|}\textit{sensorId}\texttt{|}\textit{measurementName}\texttt{|}\textit{value}\texttt{|}\textit{unit}\texttt{<} \\
         \hline
-        Alarm & \texttt{>A|}\textit{sensorId}\texttt{|}\textit{measurementName}\texttt{|}\textit{value}\texttt{|}\textit{unit}\texttt{<} \\
+        Alarm & \texttt{>A|}\textit{alarm state}\texttt{|}\textit{sensorId}\texttt{|}\textit{measurementName}\texttt{|}\textit{value}\texttt{|}\textit{unit}\texttt{<} \\
         \hline
     \end{tabular}}{Table of the structure of the four message types in the application layer protocol.}
     \label{tab:msg-structure}
 \end{table}
+
+The two enums defined in the protocol are \textit{state} in SensorState and \textit{alarm state} in Alarm messages. SensorState's \textit{state} field has the following possible values:
+
+\begin{itemize}
+    \item UNKNOWN - sensor does not communicate, state is effectively unknown.
+    \item ON - sensor is communicating.
+    \item FAILURE - sensor is in a failure state.
+    \item INIT - sensor is initializing.
+\end{itemize}
+
+Alarm's \textit{alarm state} field has the following possible values:
+
+\begin{itemize}
+    \item START - alarm starts.
+    \item ON - alarm is active, but this is not the first message sent for that alarm.
+    \item OFF - alarm is no longer active, this is the last message.
+\end{itemize}
+
+Measurement values in the protocol use QUDT (Quantities, Units, Dimensions and Types) unit identifiers~\citep{QUDT}. Each QUDT unit is assigned a unique and standardized key, for example \texttt{MicroSV-PER-HR} or \texttt{DEG\_C}, which avoids the special characters and symbols used in conventional units. Because these keys consist only of printable ASCII characters, they remain fully compatible with the ASCII-based protocol while eliminating ambiguity between different representations of the same unit. For instance, \texttt{MicroSV-PER-HR} is used in place of \enquote{$\mu$Sv/h}, \texttt{DEG\_C} in place of \enquote{\textdegree C}, \texttt{PERCENT} in place of \enquote{\%} and \texttt{HectoPA} in place of \enquote{hPa}. Additionally, QUDT provides built-in support for unit conversions by implementing conversions to and from the metric system (SI) for each unit. Conversion between units is possible when both units have an identical Dimension Vector, which is a descriptor of physical dimensions and their relation (mass, length, time, electric current, thermodynamic temperature, amount of substance and luminous intensity) defined by the International System of Quantities and by having an identical Quantity Kind (observable and quantifiable property) or Quantity Kinds which are both specialization of an identical broader Quantity Kind.
+
+To illustrate how the protocol is applied in practice, an example communication feed between two types of devices is presented below. The example uses a Radiacode dose rate detector and a Sensecap 8000 weather station. Both devices are connected to a mobile unit that acts as the communication node, which then sends the data through the satellite link to the command center.
+
+The communication begins with a NodeInfo message that identifies the node and its attached sensors:
+\begin{lstlisting}[style=Protocol]
+>NI|MobileUnit-A|Mobile unit with dose rate and weather sensors|DR1|RadiacodeDoseRateSensor;WS1|SensecapWeatherSensor<
+\end{lstlisting}
+
+Following the NodeInfo, SensorState messages are sent to indicate the operational status of each sensor:
+\begin{lstlisting}[style=Protocol]
+>SNS|DR1|ON<
+>SNS|WS1|ON<
+\end{lstlisting}
+
+The dose rate sensor sends measurement data:
+\begin{lstlisting}[style=Protocol]
+>M|DR1|DoseRate|0.02|MicroSV-PER-HR<
+\end{lstlisting}
+
+The weather sensor sends its measurements:
+\begin{lstlisting}[style=Protocol]
+>M|WS1|Temperature|22.5|DEG_C<
+>M|WS1|Humidity|65.0|PERCENT<
+>M|WS1|Pressure|1013.25|HectoPA<
+\end{lstlisting}
+
+When an alarm condition is triggered, an Alarm message is sent:
+\begin{lstlisting}[style=Protocol]
+>A|START|DR1|DoseRate|0.15|MicroSV-PER-HR<
+\end{lstlisting}
+
+When the alarm condition is cleared, another Alarm message is sent:
+\begin{lstlisting}[style=Protocol]
+>A|OFF|DR1|DoseRate|0.05|MicroSV-PER-HR<
+\end{lstlisting}
+
+This example practically demonstrates the sequence and contents of supported messages during the start of typical communication.
 
 \subsection{Design Limitations and Simplifications}
 % some things need to be simplified, but it still makes tests realistic
