@@ -9,7 +9,7 @@ The artifact is designed with two distinct computing units in mind. The first un
     \centering
     \includegraphics[width=\textwidth]{figs/hld-communication_link.png}
     \caption{High-level communication link between the remote mobile unit and the command center.}
-    \label{fig:comm-link}j
+    \label{fig:comm-link}
 \end{figure}
 
 The SatLINK software application provides the features required by both the mobile unit and command centre nodes. This is achieved by implementing both the server and client functionality, selectable at start-up time via command line arguments. Additionally, the decision to bundle all functionality in a single software package simplifies distribution and ensures consistency by using the same dependencies, interfaces and logic across both node types. 
@@ -29,7 +29,7 @@ The application layer uses a raw ASCII-based data protocol designed specifically
 \subsubsection{Programming Language and Toolchain}
 The artifact is implemented in Go (Golang). Go was selected because it offers native or well-supported libraries for the key technical requirements of the project: mutual TLS (mTLS) authentication for secure peer-to-peer communication, QUIC transport with the ability to customize congestion control algorithms, and integration with numerical and machine learning libraries. Furthermore, Go is a production-grade language commonly used at Observis Oy, which simplifies the future maintenance and encorporation of the artifact within Observis Oy's software platform. Additionally, Go features cross-compilation, allowing developers to compile self-contained portable binaries for multiple platforms from a single development environment~\citep{GoCmdEnv}.
 \subsection{Protocol Design}
-The protocol design specifies the types and formats of messages recognized by the system. As discussed in previous chapters, the protocol is designed with similarities to protocols designed by CBRN device manufacturers. American Standard Code for Information Interchange (ASCII) encoding is selected  due to its prevelance in embedded systems and older hardware and the small footprint of 8 bytes per character. Additionally, UTF-8 can also be used as it is backwards compatible with 7-bit ASCII~\citep{RFC3629}.
+The protocol design specifies the types and formats of messages recognized by the system. As discussed in previous chapters, the protocol is designed with similarities to protocols designed by CBRN device manufacturers. American Standard Code for Information Interchange (ASCII) encoding is selected  due to its prevelance in embedded systems and older hardware and the small footprint of 8 bits per character. Additionally, UTF-8 can also be used as it is backwards compatible with 7-bit ASCII~\citep{RFC3629}.
 
 In a typical installation, multiple measurement devices are attached to each Mobile unit. The Mobile unit communicates to its attached measurement devices via local channels such as Serial communication (e.g. RS-232, RS-485, TTL), CANbus, LAN, Bluetooth, IR or Wi-Fi. The Application layer protocols for communication over these channels are typically ASCII based, Modbus, HTTP or binary. Common patterns throughout the Application layer protocols implemented by various CBRNe measurement devices are the support for multi-sensor measurement output, error detection and correction algorithms, multiple operational modes and states, keepalive algorithms and multi-unit support. These commonly seen protocol features influence the design of the Application layer protocol for communication between the Mobile unit and Command center.
 
@@ -83,7 +83,7 @@ Messages in the protocol are delimited by reserved start of message \enquote{>} 
 
 Four types of messages are necessary to convey the available information from sensors and to reduce duplication. The four types of messages and their purpose is as follows:
 \begin{itemize}
-  \item \textit{NodeInfo}: Name and description of the node, names and descriptions of attached sensors.
+  \item \textit{NodeInfo}: Name and description of the node and names and reference keys of attached sensors.
   \item \textit{SensorState}: Value of the current sensor state. 
   \item \textit{Measurement}: Name of the measurement, value, unit, source sensor.
   \item \textit{Alarm}: State of the alarm, name of the measurement, value, unit, source sensor.
@@ -91,22 +91,24 @@ Four types of messages are necessary to convey the available information from se
 
 At the start of communication NodeInfo is the first message to be sent, followed by SensorState for each attached sensor. After which, consecutive SensorState messages could be sent every time the state of an attached Sensor changes. Measurement messages are sent at the same cadence as they're obtained from Sensors. Alarm messages are sent when a Sensor measurement trigggers an alarm, or if there is an on-going alarm, whenever the condition for alarms are no longer met an Alarm stopped message is transmitted.
 
+The events described by SensorState, Measurement and Alarm messages are chronologically important and time sensitive. Therefore, these messages also include a timestamp in the Unix epoch in milliseconds format. The timezone is UTC, which allows for conversion to local timezones and avoids ambiguity.
+
 \begin{table}[!h]
     \centering
     \caption{Structure of the four message types in the application layer protocol.}
-    \pdftooltip{\begin{tabular}{ |p{3.0cm}|p{11.5cm}| }
+    \pdftooltip{\begin{tabular}{ |p{3.0cm}|>{\raggedright\arraybackslash}p{11.5cm}| }
         \hline
         \multicolumn{2}{|c|}{Message Types} \\
         \hline
         Type & Structure \\
         \hline
-        NodeInfo & \texttt{>NI|}\textit{nodeName}\texttt{|}\textit{nodeDescription}\texttt{|}\textit{sensorId}\texttt{,}\textit{sensorName}\texttt{;...<} \\
+        NodeInfo & \texttt{>NI|}\allowbreak\textit{nodeName}\texttt{|}\allowbreak\textit{nodeDescription}\texttt{|}\allowbreak\textit{sensorId}\texttt{,}\textit{sensorName}\texttt{;...<} \\
         \hline
-        SensorState & \texttt{>SNS|}\textit{sensorId}\texttt{|}\textit{state}\texttt{<} \\
+        SensorState & \texttt{>SNS|}\allowbreak\textit{timestamp}\texttt{|}\allowbreak\textit{sensorId}\texttt{|}\allowbreak\textit{state}\texttt{<} \\
         \hline
-        Measurement & \texttt{>M|}\textit{sensorId}\texttt{|}\textit{measurementName}\texttt{|}\textit{value}\texttt{|}\textit{unit}\texttt{<} \\
+        Measurement & \texttt{>M|}\allowbreak\textit{timestamp}\texttt{|}\allowbreak\textit{sensorId}\texttt{|}\allowbreak\textit{measurementName}\texttt{|}\allowbreak\textit{value}\texttt{|}\allowbreak\textit{unit}\texttt{<} \\
         \hline
-        Alarm & \texttt{>A|}\textit{alarm state}\texttt{|}\textit{sensorId}\texttt{|}\textit{measurementName}\texttt{|}\textit{value}\texttt{|}\textit{unit}\texttt{<} \\
+        Alarm & \texttt{>A|}\allowbreak\textit{timestamp}\texttt{|}\allowbreak\textit{alarm state}\texttt{|}\allowbreak\textit{sensorId}\texttt{|}\allowbreak\textit{measurementName}\texttt{|}\allowbreak\textit{value}\texttt{|}\allowbreak\textit{unit}\texttt{<} \\
         \hline
     \end{tabular}}{Table of the structure of the four message types in the application layer protocol.}
     \label{tab:msg-structure}
@@ -131,39 +133,39 @@ Alarm's \textit{alarm state} field has the following possible values:
 
 Measurement values in the protocol use QUDT (Quantities, Units, Dimensions and Types) unit identifiers~\citep{QUDT}. Each QUDT unit is assigned a unique and standardized key, for example \texttt{MicroSV-PER-HR} or \texttt{DEG\_C}, which avoids the special characters and symbols used in conventional units. Because these keys consist only of printable ASCII characters, they remain fully compatible with the ASCII-based protocol while eliminating ambiguity between different representations of the same unit. For instance, \texttt{MicroSV-PER-HR} is used in place of \enquote{$\mu$Sv/h}, \texttt{DEG\_C} in place of \enquote{\textdegree C}, \texttt{PERCENT} in place of \enquote{\%} and \texttt{HectoPA} in place of \enquote{hPa}. Additionally, QUDT provides built-in support for unit conversions by implementing conversions to and from the metric system (SI) for each unit. Conversion between units is possible when both units have an identical Dimension Vector, which is a descriptor of physical dimensions and their relation (mass, length, time, electric current, thermodynamic temperature, amount of substance and luminous intensity) defined by the International System of Quantities and by having an identical Quantity Kind (observable and quantifiable property) or Quantity Kinds which are both specialization of an identical broader Quantity Kind.
 
-To illustrate how the protocol is applied in practice, an example communication feed between two types of devices is presented below. The example uses a Radiacode dose rate detector and a Sensecap 8000 weather station. Both devices are connected to a mobile unit that acts as the communication node, which then sends the data through the satellite link to the command center.
+To illustrate how the protocol is applied in practice, an example communication feed between two types of devices is presented below. The example uses a simulated Radiacode dose rate detector and a simulated Sensecap 8000 weather station. Both devices are connected to a mobile unit that acts as the communication node, which then sends the data through the satellite link to the command center.
 
 The communication begins with a NodeInfo message that identifies the node and its attached sensors:
 \begin{lstlisting}[style=Protocol]
->NI|MobileUnit-A|Mobile unit with dose rate and weather sensors|DR1|RadiacodeDoseRateSensor;WS1|SensecapWeatherSensor<
+>NI|MobileUnit-A|Mobile unit with dose rate and weather sensors|DR1,RadiacodeDoseRateSensor;WS1,SensecapWeatherSensor<
 \end{lstlisting}
 
 Following the NodeInfo, SensorState messages are sent to indicate the operational status of each sensor:
 \begin{lstlisting}[style=Protocol]
->SNS|DR1|ON<
->SNS|WS1|ON<
+>SNS|1735382400000|DR1|ON<
+>SNS|1735382400000|WS1|ON<
 \end{lstlisting}
 
 The dose rate sensor sends measurement data:
 \begin{lstlisting}[style=Protocol]
->M|DR1|DoseRate|0.02|MicroSV-PER-HR<
+>M|1735382415000|DR1|DoseRate|0.02|MicroSV-PER-HR<
 \end{lstlisting}
 
 The weather sensor sends its measurements:
 \begin{lstlisting}[style=Protocol]
->M|WS1|Temperature|22.5|DEG_C<
->M|WS1|Humidity|65.0|PERCENT<
->M|WS1|Pressure|1013.25|HectoPA<
+>M|1735382420000|WS1|Temperature|22.5|DEG_C<
+>M|1735382421000|WS1|Humidity|65.0|PERCENT<
+>M|1735382422000|WS1|Pressure|1013.25|HectoPA<
 \end{lstlisting}
 
 When an alarm condition is triggered, an Alarm message is sent:
 \begin{lstlisting}[style=Protocol]
->A|START|DR1|DoseRate|0.15|MicroSV-PER-HR<
+>A|1735382430000|START|DR1|DoseRate|0.15|MicroSV-PER-HR<
 \end{lstlisting}
 
 When the alarm condition is cleared, another Alarm message is sent:
 \begin{lstlisting}[style=Protocol]
->A|OFF|DR1|DoseRate|0.05|MicroSV-PER-HR<
+>A|1735382460000|OFF|DR1|DoseRate|0.05|MicroSV-PER-HR<
 \end{lstlisting}
 
 This example practically demonstrates the sequence and contents of supported messages during the start of typical communication.
