@@ -81,21 +81,24 @@ Messages in the protocol are delimited by reserved start of message \enquote{>} 
     \label{tab:field-types}
 \end{table}
 
-Four types of messages are necessary to convey the available information from sensors and to reduce duplication. The four types of messages and their purpose is as follows:
+Five types of messages are necessary to convey the available information from sensors and to reduce duplication. The five types of messages and their purpose is as follows:
 \begin{itemize}
   \item \textit{NodeInfo}: Name and description of the node and names and reference keys of attached sensors.
   \item \textit{SensorState}: Value of the current sensor state. 
   \item \textit{Measurement}: Name of the measurement, value, unit, source sensor.
   \item \textit{Alarm}: State of the alarm, name of the measurement, value, unit, source sensor.
+  \item \textit{Acknowledgement}: Acknowledgmenet of a received message's type and original timestamp.
 \end{itemize}
 
 At the start of communication NodeInfo is the first message to be sent, followed by SensorState for each attached sensor. After which, consecutive SensorState messages could be sent every time the state of an attached Sensor changes. Measurement messages are sent at the same cadence as they're obtained from Sensors. Alarm messages are sent when a Sensor measurement trigggers an alarm, or if there is an on-going alarm, whenever the condition for alarms are no longer met an Alarm stopped message is transmitted.
 
-The events described by SensorState, Measurement and Alarm messages are chronologically important and time sensitive. Therefore, these messages also include a timestamp in the Unix epoch in milliseconds format. The timezone is UTC, which allows for conversion to local timezones and avoids ambiguity.
+The events described by SensorState, Measurement and Alarm messages are chronologically important and time sensitive. Therefore, these messages also include a timestamp in the Unix epoch in nanoseconds format. The timezone is UTC, which allows for conversion to local timezones and avoids ambiguity. Nanosecond resolution ensures that the round-trip time computed from acknowledgements is sufficient for the latency-sensitive benchmarking performed in this work.
+
+Each time the command center receives a SensorState, Measurement or Alarm message it responds with an Acknowledgement message. The Acknowledgement echoes the message type and the original timestamp of the received message, allowing the mobile unit to compute the round-trip time for each message as the difference between its own current time and the echoed original timestamp. Because both time values originate from the same clock at the mobile unit, this measurement does not require clock synchronization between the units and can be computed without a separate ping mechanism.
 
 \begin{table}[!h]
     \centering
-    \caption{Structure of the four message types in the application layer protocol.}
+    \caption{Structure of the five message types in the application layer protocol.}
     \pdftooltip{\begin{tabular}{ |p{3.0cm}|>{\raggedright\arraybackslash}p{11.5cm}| }
         \hline
         \multicolumn{2}{|c|}{Message Types} \\
@@ -110,7 +113,9 @@ The events described by SensorState, Measurement and Alarm messages are chronolo
         \hline
         Alarm & \texttt{>A|}\allowbreak\textit{timestamp}\texttt{|}\allowbreak\textit{alarm state}\texttt{|}\allowbreak\textit{sensorId}\texttt{|}\allowbreak\textit{measurementName}\texttt{|}\allowbreak\textit{value}\texttt{|}\allowbreak\textit{unit}\texttt{<} \\
         \hline
-    \end{tabular}}{Table of the structure of the four message types in the application layer protocol.}
+        ACK & \texttt{>ACK|}\allowbreak\textit{messageType}\texttt{|}\allowbreak\textit{originalTimestamp}\texttt{<} \\
+        \hline
+    \end{tabular}}{Table of the structure of the five message types in the application layer protocol.}
     \label{tab:msg-structure}
 \end{table}
 
@@ -168,7 +173,16 @@ When the alarm condition is cleared, another Alarm message is sent:
 >A|1735382460000|OFF|DR1|DoseRate|0.05|MicroSV-PER-HR<
 \end{lstlisting}
 
-This example practically demonstrates the sequence and contents of supported messages during the start of typical communication.
+For every received SensorState, Measurement and Alarm message, the command center responds with an Acknowledgement that echoes the original timestamp. The mobile unit uses the round-trip time it computes from these acknowledgements for its latency measurements:
+\begin{lstlisting}[style=Protocol]
+>ACK|SNS|1735382400000000000<
+>ACK|M|1735382415000000000<
+>ACK|M|1735382420000000000<
+>ACK|A|1735382430000000000<
+>ACK|A|1735382460000000000<
+\end{lstlisting}
+
+This example practically demonstrates the sequence and contents of supported messages during the start of typical communication. The round-trip time of each message is computed at the mobile unit as the difference between the current time and the original timestamp echoed in the corresponding Acknowledgement, providing a per-message latency sample that can be aggregated into latency distributions.
 
 \subsection{Design Limitations and Simplifications}
 % some things need to be simplified, but it still makes tests realistic
