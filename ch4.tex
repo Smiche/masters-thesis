@@ -87,7 +87,7 @@ Five types of messages are necessary to convey the available information from se
   \item \textit{SensorState}: Value of the current sensor state. 
   \item \textit{Measurement}: Name of the measurement, value, unit, source sensor.
   \item \textit{Alarm}: State of the alarm, name of the measurement, value, unit, source sensor.
-  \item \textit{Acknowledgement}: Acknowledgmenet of a received message's type and original timestamp.
+  \item \textit{Acknowledgement}: Acknowledgement of a received message's type and timestamp.
 \end{itemize}
 
 At the start of communication NodeInfo is the first message to be sent, followed by SensorState for each attached sensor. After which, consecutive SensorState messages could be sent every time the state of an attached Sensor changes. Measurement messages are sent at the same cadence as they're obtained from Sensors. Alarm messages are sent when a Sensor measurement trigggers an alarm, or if there is an on-going alarm, whenever the condition for alarms are no longer met an Alarm stopped message is transmitted.
@@ -138,39 +138,48 @@ Alarm's \textit{alarm state} field has the following possible values:
 
 Measurement values in the protocol use QUDT (Quantities, Units, Dimensions and Types) unit identifiers~\citep{QUDT}. Each QUDT unit is assigned a unique and standardized key, for example \texttt{MicroSV-PER-HR} or \texttt{DEG\_C}, which avoids the special characters and symbols used in conventional units. Because these keys consist only of printable ASCII characters, they remain fully compatible with the ASCII-based protocol while eliminating ambiguity between different representations of the same unit. For instance, \texttt{MicroSV-PER-HR} is used in place of \enquote{$\mu$Sv/h}, \texttt{DEG\_C} in place of \enquote{\textdegree C}, \texttt{PERCENT} in place of \enquote{\%} and \texttt{HectoPA} in place of \enquote{hPa}. Additionally, QUDT provides built-in support for unit conversions by implementing conversions to and from the metric system (SI) for each unit. Conversion between units is possible when both units have an identical Dimension Vector, which is a descriptor of physical dimensions and their relation (mass, length, time, electric current, thermodynamic temperature, amount of substance and luminous intensity) defined by the International System of Quantities and by having an identical Quantity Kind (observable and quantifiable property) or Quantity Kinds which are both specialization of an identical broader Quantity Kind.
 
-To illustrate how the protocol is applied in practice, an example communication feed between two types of devices is presented below. The example uses a simulated Radiacode dose rate detector and a simulated Sensecap 8000 weather station. Both devices are connected to a mobile unit that acts as the communication node, which then sends the data through the satellite link to the command center.
+To illustrate how the protocol is applied in practice, an example communication feed from three types of devices is presented below. The example uses a simulated Radiacode dose rate detector, a simulated Sensecap 8000 weather station and a simulated u-blox 6 GPS receiver. The devices are connected to a mobile unit that acts as the communication node, which then sends the data through the satellite link to the command center.
 
 The communication begins with a NodeInfo message that identifies the node and its attached sensors:
 \begin{lstlisting}[style=Protocol]
->NI|MobileUnit-A|Mobile unit with dose rate and weather sensors|DR1,RadiacodeDoseRateSensor;WS1,SensecapWeatherSensor<
+>NI|MobileUnit-A|Mobile unit with dose rate, weather and GPS sensors|DR1,RadiacodeDoseRateSensor;WS1,SensecapWeatherSensor;GP1,Ubiox6GpsReceiver<
 \end{lstlisting}
 
 Following the NodeInfo, SensorState messages are sent to indicate the operational status of each sensor:
 \begin{lstlisting}[style=Protocol]
->SNS|1735382400000|DR1|ON<
->SNS|1735382400000|WS1|ON<
+>SNS|1735382400000000000|DR1|ON<
+>SNS|1735382400000000000|WS1|ON<
+>SNS|1735382400000000000|GP1|ON<
 \end{lstlisting}
 
 The dose rate sensor sends measurement data:
 \begin{lstlisting}[style=Protocol]
->M|1735382415000|DR1|DoseRate|0.02|MicroSV-PER-HR<
+>M|1735382415000000000|DR1|DoseRate|0.02|MicroSV-PER-HR<
 \end{lstlisting}
 
 The weather sensor sends its measurements:
 \begin{lstlisting}[style=Protocol]
->M|1735382420000|WS1|Temperature|22.5|DEG_C<
->M|1735382421000|WS1|Humidity|65.0|PERCENT<
->M|1735382422000|WS1|Pressure|1013.25|HectoPA<
+>M|1735382420000000000|WS1|Temperature|22.5|DEG_C<
+>M|1735382421000000000|WS1|Humidity|65.0|PERCENT<
+>M|1735382422000000000|WS1|Pressure|1013.25|HectoPA<
+\end{lstlisting}
+
+The GPS receiver sends its position measurements:
+\begin{lstlisting}[style=Protocol]
+>M|1735382423000000000|GP1|Latitude|61.4667|DEG<
+>M|1735382424000000000|GP1|Longitude|23.8500|DEG<
+>M|1735382425000000000|GP1|Altitude|85.0|M<
+>M|1735382426000000000|GP1|Speed|0.0|M-PER-SEC<
 \end{lstlisting}
 
 When an alarm condition is triggered, an Alarm message is sent:
 \begin{lstlisting}[style=Protocol]
->A|1735382430000|START|DR1|DoseRate|0.15|MicroSV-PER-HR<
+>A|1735382430000000000|START|DR1|DoseRate|0.15|MicroSV-PER-HR<
 \end{lstlisting}
 
 When the alarm condition is cleared, another Alarm message is sent:
 \begin{lstlisting}[style=Protocol]
->A|1735382460000|OFF|DR1|DoseRate|0.05|MicroSV-PER-HR<
+>A|1735382460000000000|OFF|DR1|DoseRate|0.05|MicroSV-PER-HR<
 \end{lstlisting}
 
 For every received SensorState, Measurement and Alarm message, the command center responds with an Acknowledgement that echoes the original timestamp. The mobile unit uses the round-trip time it computes from these acknowledgements for its latency measurements:
@@ -178,12 +187,21 @@ For every received SensorState, Measurement and Alarm message, the command cente
 >ACK|SNS|1735382400000000000<
 >ACK|M|1735382415000000000<
 >ACK|M|1735382420000000000<
+>ACK|M|1735382423000000000<
 >ACK|A|1735382430000000000<
 >ACK|A|1735382460000000000<
 \end{lstlisting}
 
-This example practically demonstrates the sequence and contents of supported messages during the start of typical communication. The round-trip time of each message is computed at the mobile unit as the difference between the current time and the original timestamp echoed in the corresponding Acknowledgement, providing a per-message latency sample that can be aggregated into latency distributions.
+This example practically demonstrates the sequence and contents of supported messages during the start of typical communication with three attached devices. The round-trip time of each message is computed at the mobile unit as the difference between the current time and the original timestamp echoed in the corresponding Acknowledgement, providing a per-message latency sample that can be aggregated into latency distributions.
 
 \subsection{Design Limitations and Simplifications}
-% some things need to be simplified, but it still makes tests realistic
+Several simplifications and limitations were accepted during the design of the artifact. These are discussed below and provide a description of the boundaries of what is measured and what is abstracted.
+
+The primary latency metric collected by the artifact is the round-trip time (RTT) of each message, computed at the mobile unit from the acknowledgement messages described earlier. This means that the latency measures the duration of the full two-way path between the mobile unit and the command center, not the one-way uplink delay. However, the uplink performance from the vehicle may be faster than what the aggregate RTT measures when the downlink is congested, and vice versa. One-way delay would require synchronized clocks between the units, which is not practical over the public internet infrastructure used in this work.
+
+The application layer protocol is designed with a focus on human readability and debugging simplicity, using ASCII encoding and verbose field names. A binary serialization format such as Protocol Buffers (protobuf) could reduce the payload size significantly, which may in turn improve performance over the satellite link, particularly at high message rates or with large array fields. The decision to prioritize readability means that the measured throughput and latency characteristics are specific to this protocol and may differ for a binary format. 
+
+The measurement data transmitted by the artifact is generated by the Protocol Simulator component rather than read from physical CBRN devices. Consequently, the delay present on real device communication over local channels (e.g. RS-232, CANbus), and the time required to parse and convert device-specific formats into the application layer protocol  are not included in the measured end-to-end latency. Furthermore, the simulated devices are modeled after a small set of representative CBRN and telemetry devices (dose rate detector, weather station, GPS receiver). Real deployments may include devices with different message frequencies, payload sizes, or protocol behaviors, which could affect the observed network performance. The traffic pattern used in the benchmarks is an approximation of real CBRN installations.
+
+The artifact is limited to the transport and application layers of the protocol stack. Lower-layer mechanisms such as satellite link scheduling, radio resource management and error correction are outside the scope of this work and are treated as part of the network environment. This is consistent with the research objective of comparing transport protocols over the same network conditions, but it means that the artifact cannot attribute observed performance differences to specific lower-layer events.
 \clearpage
