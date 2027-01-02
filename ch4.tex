@@ -29,6 +29,7 @@ The application layer uses a raw ASCII-based data protocol designed specifically
 \subsubsection{Programming Language and Toolchain}
 The artifact is implemented in Go (Golang). Go was selected because it offers native or well-supported libraries for the key technical requirements of the project: mutual TLS (mTLS) authentication for secure peer-to-peer communication, QUIC transport with the ability to customize congestion control algorithms, and integration with numerical and machine learning libraries. Furthermore, Go is a production-grade language commonly used at Observis Oy, which simplifies the future maintenance and encorporation of the artifact within Observis Oy's software platform. Additionally, Go features cross-compilation, allowing developers to compile self-contained portable binaries for multiple platforms from a single development environment~\citep{GoCmdEnv}.
 \subsection{Protocol Design}
+\label{sec:protocol-design}
 The protocol design specifies the types and formats of messages recognized by the system. As discussed in previous chapters, the protocol is designed with similarities to protocols designed by CBRN device manufacturers. American Standard Code for Information Interchange (ASCII) encoding is selected  due to its prevelance in embedded systems and older hardware and the small footprint of 8 bits per character. Additionally, UTF-8 can also be used as it is backwards compatible with 7-bit ASCII~\citep{RFC3629}.
 
 In a typical installation, multiple measurement devices are attached to each Mobile unit. The Mobile unit communicates to its attached measurement devices via local channels such as Serial communication (e.g. RS-232, RS-485, TTL), CANbus, LAN, Bluetooth, IR or Wi-Fi. The Application layer protocols for communication over these channels are typically ASCII based, Modbus, HTTP or binary. Common patterns throughout the Application layer protocols implemented by various CBRNe measurement devices are the support for multi-sensor measurement output, error detection and correction algorithms, multiple operational modes and states, keepalive algorithms and multi-unit support. These commonly seen protocol features influence the design of the Application layer protocol for communication between the Mobile unit and Command center.
@@ -94,7 +95,7 @@ At the start of communication NodeInfo is the first message to be sent, followed
 
 The events described by SensorState, Measurement and Alarm messages are chronologically important and time sensitive. Therefore, these messages also include a timestamp in the Unix epoch in nanoseconds format. The timezone is UTC, which allows for conversion to local timezones and avoids ambiguity. Nanosecond resolution ensures that the round-trip time computed from acknowledgements is sufficient for the latency-sensitive benchmarking performed in this work.
 
-Each time the command center receives a SensorState, Measurement or Alarm message it responds with an Acknowledgement message. The Acknowledgement echoes the message type and the original timestamp of the received message, allowing the mobile unit to compute the round-trip time for each message as the difference between its own current time and the echoed original timestamp. Because both time values originate from the same clock at the mobile unit, this measurement does not require clock synchronization between the units and can be computed without a separate ping mechanism.
+Each time the command center receives a SensorState, Measurement or Alarm message it responds with an Acknowledgement message. The Acknowledgement echoes the message type and the original timestamp of the received message, allowing the mobile unit to compute the round-trip time for each message as the difference between its own current time and the echoed original timestamp. Because both time values originate from the same clock at the mobile unit, this measurement does not require clock synchronization between the units and can be computed without a separate ping mechanism. In addition, the command center records the local time it spent processing the received message before sending the acknowledgement, and includes this processing time in the acknowledgement message. The mobile unit can then subtract this value from the measured round-trip time to obtain the round-trip time attributed to the network itself, excluding the processing time spent on the command center side.
 
 \begin{table}[!h]
     \centering
@@ -113,7 +114,7 @@ Each time the command center receives a SensorState, Measurement or Alarm messag
         \hline
         Alarm & \texttt{>A|}\allowbreak\textit{timestamp}\texttt{|}\allowbreak\textit{alarm state}\texttt{|}\allowbreak\textit{sensorId}\texttt{|}\allowbreak\textit{measurementName}\texttt{|}\allowbreak\textit{value}\texttt{|}\allowbreak\textit{unit}\texttt{<} \\
         \hline
-        ACK & \texttt{>ACK|}\allowbreak\textit{messageType}\texttt{|}\allowbreak\textit{originalTimestamp}\texttt{<} \\
+        ACK & \texttt{>ACK|}\allowbreak\textit{messageType}\texttt{|}\allowbreak\textit{originalTimestamp}\texttt{|}\allowbreak\textit{processingTime}\texttt{<} \\
         \hline
     \end{tabular}}{Table of the structure of the five message types in the application layer protocol.}
     \label{tab:msg-structure}
@@ -184,15 +185,15 @@ When the alarm condition is cleared, another Alarm message is sent:
 
 For every received SensorState, Measurement and Alarm message, the command center responds with an Acknowledgement that echoes the original timestamp. The mobile unit uses the round-trip time it computes from these acknowledgements for its latency measurements:
 \begin{lstlisting}[style=Protocol]
->ACK|SNS|1735382400000000000<
->ACK|M|1735382415000000000<
->ACK|M|1735382420000000000<
->ACK|M|1735382423000000000<
->ACK|A|1735382430000000000<
->ACK|A|1735382460000000000<
+>ACK|SNS|1735382400000000000|1250<
+>ACK|M|1735382415000000000|980<
+>ACK|M|1735382420000000000|1020<
+>ACK|M|1735382423000000000|1100<
+>ACK|A|1735382430000000000|890<
+>ACK|A|1735382460000000000|940<
 \end{lstlisting}
 
-This example practically demonstrates the sequence and contents of supported messages during the start of typical communication with three attached devices. The round-trip time of each message is computed at the mobile unit as the difference between the current time and the original timestamp echoed in the corresponding Acknowledgement, providing a per-message latency sample that can be aggregated into latency distributions.
+This example practically demonstrates the sequence and contents of supported messages during the start of typical communication with three attached devices. The round-trip time of each message is computed at the mobile unit as the difference between the current time and the original timestamp echoed in the corresponding Acknowledgement. Subtracting the processing time included in the Acknowledgement results in the network-only round-trip time, providing per-message latency samples that can be aggregated into latency distributions.
 
 \subsection{Design Limitations and Simplifications}
 Several simplifications and limitations were accepted during the design of the artifact. These are discussed below and provide a description of the boundaries of what is measured and what is abstracted.
